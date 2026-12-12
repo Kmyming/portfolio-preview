@@ -3,11 +3,20 @@
 window.SITE = {
   name: 'Kow Ming Yuan',
   tagline: 'Mechanical engineering · robotics · NUS',
-  intro: `I'm a mechanical engineering student at NUS who likes the part of a project where something breaks.
-  Most of what I've built started as a machine that didn't work yet: a robot dog that arrived dead, a robot base with
-  a fried computer, a beach cleaner that worked on the bench and struggled on the beach. I'm happiest when I'm
-  finding out why.`,
+  hello: [
+    `Hi! I'm Ming, a penultimate-year Mechanical Engineering student at NUS on the Engineering Scholars Programme. I aspire
+    to build scalable, intelligent solutions for complex engineering challenges through robotics, especially where
+    engineering meets sustainability and wildlife conservation.`,
+    `I'm minoring in the Innovation &amp; Design Programme (iDP) and Computer Science, with specialisations in Robotics and in
+    Energy &amp; Sustainability.`,
+    `I'm looking for a summer internship from May to August 2027 in robotics and mechanical engineering, energy and
+    sustainability, or nature tech and wildlife conservation. Feel free to reach out!`,
+    `I also founded MING.PHOTO, a photography and videography business built on 8+ years behind the camera, covering sports,
+    events, concerts, street and travel. Running it alongside a demanding degree has sharpened my project management,
+    client relations and marketing.`,
+  ],
   looking: 'Looking for a robotics or mechatronics internship, May to August 2027.',
+  selected: ['beachboy', 'spot', 'amr', 'me3243', 'claudius', 'fkh69'],
   email: 'e1516775@u.nus.edu',
   links: [
     ['LinkedIn', 'https://www.linkedin.com/in/mingyk/'],
@@ -52,7 +61,7 @@ window.SITE = {
 /* kind: project | experience. model: beachboy | launcher | null. Order = newest first. */
 window.ENTRIES = [
   {
-    slug: 'beachboy', kind: 'project', cats: ['Robotics', 'Mechanical'],
+    slug: 'beachboy', thumb: 'img/beachboy.png', main: ['Fusion 360', 'Mechanism design', 'Raspberry Pi 5', 'Test & evaluation'], kind: 'project', cats: ['Robotics', 'Mechanical'],
     title: 'BeachBoy', year: '2026',
     short: 'A beach-cleaning attachment for a robot base that picks litter out of wet and dry sand.',
     meta: [['Role', 'Mechanical lead, separator & storage'], ['Period', 'Jan – Nov 2026'], ['Team', '5 · CDE3301'], ['Partner', 'ReSustainability Pte Ltd']],
@@ -86,11 +95,11 @@ window.ENTRIES = [
     },
   },
   {
-    slug: 'spot', kind: 'experience', cats: ['Robotics', 'Research'],
+    slug: 'spot', thumb: 'img/spot.png', main: ['Fault diagnosis', 'ROS 2', 'Spot SDK', 'KiCad'], kind: 'experience', cats: ['Robotics', 'Research'],
     title: 'Reviving a robot dog', year: '2026', org: 'Engineering Design & Innovation Centre, NUS',
     short: 'UROP: diagnosing and repairing a Boston Dynamics Spot without vendor parts or joint-level access.',
     meta: [['Role', 'Robotics Research Intern (UROP)'], ['Period', 'May – Jul 2026'], ['Team', 'With Yi Zhang · supervised by Nicholas Chew'], ['Press', 'CDE News feature']],
-    model: null, media: 'PHOTO · Spot walking the E2A stairs after the repair',
+    model: 'spot', media: 'PHOTO · Spot walking the E2A stairs after the repair',
     metrics: [['2', 'battery packs rebuilt from cells'], ['3', 'autonomous missions passed'], ['0', 'vendor parts used']],
     links: [['CDE News', 'https://cde.nus.edu.sg/news/operation-spot-bringing-a-robot-dog-back-to-life/'], ['Repo', 'https://github.com/eggsacc/spot-rehab']],
     sections: [
@@ -116,7 +125,7 @@ window.ENTRIES = [
     },
   },
   {
-    slug: 'me3243', kind: 'project', cats: ['Robotics', 'Software'],
+    slug: 'me3243', thumb: 'img/me3243.svg', main: ['ROS 2', 'Path planning', 'Motion control', 'Python'], kind: 'project', cats: ['Robotics', 'Software'],
     title: 'Path planning & motion control', year: '2026', org: 'ME3243 Robotic System Design',
     short: 'Upgrading a simulated TurtleBot3 from Dijkstra and Pure Pursuit to Theta* and Regulated Pure Pursuit.',
     meta: [['Role', 'Planner, controller & evaluation'], ['Period', 'Oct – Nov 2026'], ['Stack', 'ROS 2 · Gazebo · Python'], ['Module', 'ME3243']],
@@ -140,11 +149,11 @@ window.ENTRIES = [
     },
   },
   {
-    slug: 'amr', kind: 'project', cats: ['Robotics', 'Mechanical'],
+    slug: 'amr', thumb: 'img/amr.png', main: ['SOLIDWORKS', 'ROS 2', '3D printing', 'System integration'], kind: 'project', cats: ['Robotics', 'Mechanical'],
     title: 'Warehouse AMR', year: '2026', org: 'CDE2310 Fundamentals of System Design',
     short: 'A TurtleBot3 that maps a warehouse, finds its docking markers and launches payloads.',
     meta: [['Role', 'Payload mechanism & integration'], ['Period', 'Jan – Apr 2026'], ['Team', 'Group 10'], ['Stack', 'ROS 2 Humble · SOLIDWORKS']],
-    model: 'launcher',
+    model: 'turtlebot',
     metrics: [['4', 'launcher body iterations'], ['1', 'ROS 2 package for the whole stack']],
     links: [['Project site', 'https://kmyming.github.io/CDE2310_G10_2526/']],
     sections: [
@@ -166,7 +175,7 @@ window.ENTRIES = [
     },
   },
   {
-    slug: 'claudius', kind: 'project', cats: ['Software'],
+    slug: 'claudius', thumb: 'img/claudius.svg', main: ['Claude Code', 'MCP', 'Python', 'Automation'], kind: 'project', cats: ['Software'],
     title: 'Claudius, my AI agent', year: '2026',
     short: 'A personal AI agent with a long-term memory, reachable from Telegram.',
     meta: [['Role', 'Solo build'], ['Period', 'Jul 2026 – now'], ['Stack', 'Claude Code · MCP · Python · systemd']],
@@ -237,7 +246,7 @@ window.ENTRIES = [
     skills: { used: [], gained: ['Planning', 'Stakeholder coordination', 'Team leadership'] },
   },
   {
-    slug: 'fkh69', kind: 'project', cats: ['Mechanical'],
+    slug: 'fkh69', thumb: 'img/fkh69.jpg', main: ['Team lead', 'Electronics', 'Flight testing'], kind: 'project', cats: ['Mechanical'],
     title: 'FKH-69 MK II', year: '2022', org: 'SAFMC 2022 · Victoria Junior College',
     short: 'A fixed-wing RC aircraft for the Singapore Amazing Flying Machine Competition.',
     meta: [['Role', 'Team lead'], ['Period', 'Jan – Mar 2022'], ['Category', 'C1 fixed wing']],

@@ -48,6 +48,18 @@ section.block{padding:clamp(64px,10vw,130px) var(--pad);border-top:1px solid var
 .row .tags{text-align:right;line-height:1.8}
 .row:hover h3{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:6px}
 @media(max-width:640px){.row{grid-template-columns:30px 1fr}.row .tags{grid-column:2;text-align:left}}
+/* selected work cards */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:clamp(18px,2.4vw,32px)}
+@media(max-width:1000px){.cards{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:600px){.cards{grid-template-columns:1fr}}
+.card{text-decoration:none;display:flex;flex-direction:column;gap:10px}
+.thumb{aspect-ratio:4/3;background:#1b1b19;border:1px solid var(--border);overflow:hidden}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .6s ease}
+.card:hover .thumb img{transform:scale(1.04)}
+.cmeta{display:flex;justify-content:space-between;margin-top:6px}
+.card h3{margin:0;font-size:clamp(24px,2.4vw,32px);font-weight:800;letter-spacing:-.03em;line-height:1}
+.card p{margin:0;color:var(--muted);font-size:15px;line-height:1.5}
+.card .chips{margin-top:4px}
 /* filters */
 .filters{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:28px}
 .chip{display:inline-block;border:1px solid var(--border);padding:7px 11px;background:transparent;color:var(--fg);cursor:pointer}
@@ -125,6 +137,7 @@ footer{padding:28px var(--pad) calc(28px + env(safe-area-inset-bottom));border-t
 <script>
 'use strict';
 const T = window.THREE, S = window.SITE, E = window.ENTRIES;
+const RENDER = new URLSearchParams(location.search).get('render');
 const $ = (s, r = document) => r.querySelector(s);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const gaps = html => html.replace(/\[([^\]]+)\]/g, '<span class="gap">[$1]</span>');
@@ -138,39 +151,11 @@ const EXPLODE = {conveyor:[0.42,0.16,0], drum:[0,0.36,0], tray:[-0.52,0.02,0], c
 
 function cleanGeo(g) {
   const out = new T.BufferGeometry();
-  out.setAttribute('position', g.getAttribute('position'));
-  if (g.getAttribute('normal')) out.setAttribute('normal', g.getAttribute('normal'));
-  if (g.index) out.setIndex(g.index);
+  out.setAttribute('position', g.getAttribute('position').clone());  // clone: instanced meshes share buffers
+  if (g.getAttribute('normal')) out.setAttribute('normal', g.getAttribute('normal').clone());
+  if (g.index) out.setIndex(g.index.clone());
   if (!out.getAttribute('normal')) out.computeVertexNormals();
   return out;
-}
-let _bb = null;
-function loadBeachBoy() {
-  return _bb ||= new Promise((res, rej) => new window.GLTFLoader().load('models/beachboy.glb', g => {
-    g.scene.updateMatrixWorld(true);
-    const all = new T.Box3().setFromObject(g.scene), c = all.getCenter(new T.Vector3());
-    const raw = {};
-    g.scene.traverse(o => {
-      if (!o.isMesh) return;
-      let n = o; while (n && !/__m\d+/.test(n.name || '')) n = n.parent;
-      const sub = SUB_OF((n ? n.name : o.name).split('__')[0]);
-      const geo = cleanGeo(o.geometry).applyMatrix4(o.matrixWorld);
-      geo.translate(-c.x, -c.y, -c.z);
-      (raw[sub] ||= []).push(geo);
-    });
-    const parts = {};
-    for (const [k, list] of Object.entries(raw)) {
-      let geos = list;
-      if (!geos.every(x => x.index) ) geos = geos.map(x => x.index ? x.toNonIndexed() : x);
-      const merged = window.BGU.mergeGeometries(geos, false) || geos[0];
-      merged.computeBoundingBox();
-      const pc = merged.boundingBox.getCenter(new T.Vector3());
-      merged.translate(-pc.x, -pc.y, -pc.z);
-      merged.computeBoundingSphere();
-      parts[k] = {geo: merged, centre: pc, radius: merged.boundingSphere.radius};
-    }
-    res({parts, radius: all.getSize(new T.Vector3()).length() / 2});
-  }, undefined, rej));
 }
 function parseSTL(buf) {
   const dv = new DataView(buf), n = dv.getUint32(80, true);
@@ -191,10 +176,62 @@ function parseSTL(buf) {
 }
 const _stl = {};
 const loadSTL = url => _stl[url] ||= fetch(url).then(r => { if (!r.ok) throw new Error(url); return r.arrayBuffer(); }).then(parseSTL);
-const LAUNCHER = [['models/launcher-barrel.stl', 'Launcher barrel'], ['models/launcher-pusher.stl', 'Launcher pusher v2']];
+const _glb = {};
+const loadGLB = url => _glb[url] ||= new Promise((res, rej) => new window.GLTFLoader().load(url, g => res(g.scene), undefined, rej));
+/* merge the meshes of a GLB scene into one geometry per part key, each re-centred on its own pivot */
+function partsFromScene(scene, keyOf) {
+  scene.updateMatrixWorld(true);
+  const all = new T.Box3().setFromObject(scene), c = all.getCenter(new T.Vector3()), raw = {};
+  scene.traverse(o => {
+    if (!o.isMesh) return;
+    const geo = cleanGeo(o.geometry).applyMatrix4(o.matrixWorld); geo.translate(-c.x, -c.y, -c.z);
+    (raw[keyOf(o)] ||= []).push(geo);
+  });
+  const parts = {};
+  for (const [k, list] of Object.entries(raw)) {
+    let geos = list; if (!geos.every(x => x.index)) geos = geos.map(x => x.index ? x.toNonIndexed() : x);
+    const merged = window.BGU.mergeGeometries(geos, false) || geos[0];
+    merged.computeBoundingBox(); const pc = merged.boundingBox.getCenter(new T.Vector3());
+    merged.translate(-pc.x, -pc.y, -pc.z); merged.computeBoundingSphere();
+    parts[k] = {geo: merged, centre: pc, radius: merged.boundingSphere.radius};
+  }
+  return {parts, radius: all.getSize(new T.Vector3()).length() / 2};
+}
+const nodeKey = (re, fallback) => o => { let n = o; while (n && !re.test(n.name || '')) n = n.parent; return n ? n.name : fallback; };
+let _bb2 = null, _tb = null;
+const loadBeachBoy2 = () => _bb2 ||= loadGLB('models/beachboy.glb').then(s => partsFromScene(s, o => { let n = o; while (n && !/__m\d+/.test(n.name || '')) n = n.parent; return SUB_OF((n ? n.name : o.name).split('__')[0]); }));
+const TB_NAME = {base: 'TurtleBot3 base', launcher: 'Rack & pinion launcher', helix: 'Helix magazine', camera: 'Camera mount'};
+const loadTurtle = () => _tb ||= loadGLB('models/turtlebot.glb').then(s => {
+  s.rotation.x = Math.PI;  // SOLIDWORKS export comes out upside down
+  const r = partsFromScene(s, nodeKey(/^(base|launcher|helix|camera)$/, 'base'));
+  for (const p of Object.values(r.parts)) { p.geo = window.BGU.toCreasedNormals(p.geo, 0.6); p.geo.computeBoundingSphere(); }
+  for (const [k, p] of Object.entries(r.parts)) p.ex = k === 'base' ? new T.Vector3() : p.centre.clone().setY(Math.max(p.centre.y, 0)).normalize().multiplyScalar(r.radius * 0.55);
+  return r;
+});
+/* Spot: articulated clone, posed by setting hip_y / knee joints (URDF frames, legs straight at zero) */
+const LEGS = ['front_left', 'front_right', 'rear_left', 'rear_right'];
+async function makeSpot(tone) {
+  const src = await loadGLB('models/spot.glb'), s = src.clone(true), J = {};
+  s.traverse(o => { if (o.isMesh) { if (!o.geometry.getAttribute('normal')) o.geometry.computeVertexNormals(); o.material = mat(tone(o.name)); } J[o.name] = o; });
+  const spot = {obj: new T.Group(), J, legs: {}};
+  LEGS.forEach(p => spot.legs[p] = {hy: J[p + '_hipy'], kn: J[p + '_knee'], hx: J[p + '_hipx'], meshes: [J[p + '_hip'], J[p + '_upper'], J[p + '_lower']]});
+  poseSpot(spot, 0, 0);
+  s.updateMatrixWorld(true);
+  const box = new T.Box3().setFromObject(s), c = box.getCenter(new T.Vector3());
+  s.position.sub(c); spot.obj.add(s); spot.radius = box.getSize(new T.Vector3()).length() / 2;
+  return spot;
+}
+function poseSpot(spot, t, walk) {
+  LEGS.forEach((p, i) => {
+    const L = spot.legs[p], ph = t * 5.2 + ((i === 0 || i === 3) ? 0 : Math.PI), lift = Math.max(0, Math.sin(ph)) * walk;
+    L.hy.rotation.y = 0.78 + 0.22 * Math.cos(ph) * walk;
+    L.kn.rotation.y = -1.52 - 0.55 * lift;
+    L.hx.rotation.x = 0.03 * Math.sin(t * 2.6) * walk;
+  });
+}
 
 function makeRenderer(canvas, bg) {
-  const r = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance'});
+  const r = new T.WebGLRenderer({canvas, antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: !!RENDER});
   r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   r.setClearColor(bg, 1);
   r.outputColorSpace = T.SRGBColorSpace;
@@ -224,18 +261,20 @@ const Hero = {
     this.cam = new T.PerspectiveCamera(30, 1, 0.1, 100); this.cam.position.set(0, 0, 10);
     this.root = new T.Group(); this.scene.add(this.root);
     const tones = {conveyor:0xe9e5da, drum:0xf5f3ee, tray:0xc6c2b6, carrier:0x9c9789, elec:0xd8d3c6};
+    const tbTones = {base: 0x9c9789, launcher: 0xf5f3ee, helix: 0xe0dbcf, camera: 0xc6c2b6};
     try {
-      const [bb, ...stls] = await Promise.all([loadBeachBoy(), ...LAUNCHER.map(l => loadSTL(l[0]))]);
+      const [bb, tb, spot] = await Promise.all([loadBeachBoy2(), loadTurtle(), makeSpot(n => /body/.test(n) ? 0xe9e5da : /lower/.test(n) ? 0x8a867b : 0xc6c2b6)]);
       this.bb = bb;
       for (const [k, p] of Object.entries(bb.parts)) {
         const m = new T.Mesh(p.geo, mat(tones[k] || 0xdddddd)); this.root.add(m);
         this.items.push({m, k, centre: p.centre, radius: p.radius, robot: true});
       }
-      stls.forEach((g, i) => {
-        const m = new T.Mesh(g, mat(0xb8b3a4, 0.5)); this.root.add(m);
-        this.items.push({m, k: 'launcher' + i, radius: g.boundingSphere.radius, robot: false});
-      });
+      const tg = new T.Group(); tg.userData.kids = [];
+      for (const [k, p] of Object.entries(tb.parts)) { const m = new T.Mesh(p.geo, mat(tbTones[k])); m.position.copy(p.centre); tg.add(m); tg.userData.kids.push({m, p}); }
+      this.root.add(tg); this.items.push({m: tg, k: 'turtlebot', radius: tb.radius, robot: false, turtle: tb});
+      this.root.add(spot.obj); this.items.push({m: spot.obj, k: 'spot', radius: spot.radius, robot: false, spot});
       this.items.forEach((it, i) => { it.spin = (i % 2 ? -1 : 1) * (0.25 + 0.07 * i); it.ph = i * 1.7; it.tilt = 0.35 + 0.08 * (i % 3); });
+      this.items.find(i => i.k === 'spot').spin = 0.22; this.items.find(i => i.k === 'spot').tilt = 0.12;
       $('#heroLoading').remove();
     } catch (e) { $('#heroLoading').textContent = 'Could not load CAD (' + e.message + ')'; return; }
     this.t0 = performance.now();
@@ -250,12 +289,11 @@ const Hero = {
     this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
     this.vh = Math.tan(T.MathUtils.degToRad(15)) * 10; this.vw = this.vh * this.cam.aspect;
   },
-  slots() { // normalised screen positions around the title, per subsystem
-    const land = this.cam.aspect > 1.05;
-    return land ? {
-      conveyor:[-0.64,0.44], drum:[0.64,0.48], tray:[-0.62,-0.5], carrier:[0.62,-0.48], elec:[0.0,0.66], launcher0:[-0.84,-0.04], launcher1:[0.84,0.02],
+  slots() { // normalised screen positions around the title
+    return this.cam.aspect > 1.05 ? {
+      conveyor:[-0.6,0.5], drum:[0.6,0.52], tray:[-0.6,-0.52], carrier:[0.6,-0.5], elec:[0.0,0.68], turtlebot:[-0.84,0.0], spot:[0.83,-0.02],
     } : {
-      conveyor:[-0.5,0.56], drum:[0.5,0.56], elec:[0.0,0.36], launcher1:[0.02,0.76], tray:[-0.5,-0.44], carrier:[0.5,-0.46], launcher0:[0.0,-0.66],
+      conveyor:[-0.52,0.5], drum:[0.52,0.5], elec:[0.0,0.32], spot:[0.02,0.74], tray:[-0.52,-0.42], carrier:[0.52,-0.42], turtlebot:[0.0,-0.68],
     };
   },
   loop() {
@@ -275,11 +313,17 @@ const Hero = {
     const yaw = t * 0.32, qR = new T.Quaternion().setFromEuler(new T.Euler(0.32, yaw, 0, 'YXZ'));
     const pa = new T.Vector3(), pf = new T.Vector3(), qf = new T.Quaternion();
     for (const it of H.items) {
-      const s = sl[it.k] || [0, 0], floatR = land ? 0.2 * H.vh : (it.k === 'elec' ? 0.2 : 0.3) * H.vw;
+      const s = sl[it.k] || [0, 0], big = it.k === 'turtlebot' || it.k === 'spot';
+      const floatR = land ? (big ? 0.24 : 0.2) * H.vh : (it.k === 'elec' ? 0.2 : big ? 0.36 : 0.3) * H.vw;
       const sf = Math.min(floatR / it.radius, it.robot ? S * 2.4 : 1e9);
       pf.set(s[0] * H.vw, s[1] * H.vh + Math.sin(t * 0.7 + it.ph) * 0.06 * H.vh, 0);
-      qf.setFromEuler(new T.Euler(it.tilt * Math.sin(t * 0.3 + it.ph), t * it.spin + it.ph, 0.18, 'YXZ'));
-      if (!it.robot) { it.m.position.copy(pf); it.m.quaternion.copy(qf); it.m.scale.setScalar(sf); continue; }
+      qf.setFromEuler(new T.Euler(it.tilt * Math.sin(t * 0.3 + it.ph), t * it.spin + it.ph, it.spot ? 0 : 0.18, 'YXZ'));
+      if (!it.robot) {
+        it.m.position.copy(pf); it.m.quaternion.copy(qf); it.m.scale.setScalar(sf);
+        if (it.turtle) it.m.userData.kids.forEach(({m, p}) => m.position.copy(p.centre).addScaledVector(p.ex, k));
+        if (it.spot) poseSpot(it.spot, t, 1);
+        continue;
+      }
       pa.copy(it.centre).multiplyScalar(S).applyQuaternion(qR);
       it.m.position.lerpVectors(pa, pf, k);
       it.m.quaternion.slerpQuaternions(qR, qf, k);
@@ -291,30 +335,34 @@ const Hero = {
 };
 
 /* ---------------- 3D: project viewer (drag to rotate) ---------------- */
+const VIEW_CHIPS = {
+  beachboy: [['Assembled', 'assembled'], ['Exploded', 'exploded'], ...Object.entries(SUB_NAME).map(([k, v]) => [v, 'focus', k])],
+  turtlebot: [['Assembled', 'assembled'], ['Exploded', 'exploded'], ...Object.entries(TB_NAME).map(([k, v]) => [v, 'focus', k])],
+  spot: [['Walk', 'walk'], ['Stand', 'stand'], ['Left hind leg · the fault', 'focus', 'rear_left']],
+};
 class Viewer {
-  constructor(el, kind) { this.el = el; this.kind = kind; this.yaw = 0.7; this.pitch = 0.32; this.vy = 0; this.idle = 0; this.mode = 'assembled'; this.focus = null; this.init(); }
+  constructor(el, kind, bg = 0xebe8e1) { this.el = el; this.kind = kind; this.bg = bg; this.yaw = 0.7; this.pitch = 0.32; this.vy = 0; this.idle = 0; this.mode = kind === 'spot' ? 'walk' : 'assembled'; this.focus = null; this.t = 0; this.ready = this.init(); }
   async init() {
     const c = document.createElement('canvas'); this.el.prepend(c);
-    try { this.r = makeRenderer(c, 0xebe8e1); } catch (e) { this.el.querySelector('.hint').textContent = '3D unavailable'; return; }
-    this.scene = new T.Scene(); lightScene(this.scene, this.r, 0.45);
+    try { this.r = makeRenderer(c, this.bg); } catch (e) { const h = this.el.querySelector('.hint'); if (h) h.textContent = '3D unavailable'; return; }
+    this.scene = new T.Scene(); lightScene(this.scene, this.r, this.bg === 0x1b1b19 ? 0.55 : 0.45);
     this.cam = new T.PerspectiveCamera(28, 1, 0.01, 100);
     this.root = new T.Group(); this.scene.add(this.root);
     this.parts = [];
-    const tone = [0x2b2a27, 0x55534d, 0x6e6b64, 0x8a867b, 0x3d3b37];
-    if (this.kind === 'beachboy') {
-      const bb = await loadBeachBoy(); this.radius = bb.radius * 1.25;
-      Object.entries(bb.parts).forEach(([k, p], i) => {
-        const m = new T.Mesh(p.geo, mat(tone[i % 5])); m.material.transparent = true;
-        this.root.add(m); this.parts.push({k, m, home: p.centre.clone(), ex: new T.Vector3(...(EXPLODE[k] || [0,0,0])), cur: 0});
-      });
+    const dark = this.bg === 0x1b1b19, tone = dark ? [0xe9e5da, 0xc6c2b6, 0xf5f3ee, 0x9c9789, 0xd8d3c6] : [0x2b2a27, 0x55534d, 0x6e6b64, 0x8a867b, 0x3d3b37];
+    if (this.kind === 'spot') {
+      this.spot = await makeSpot(n => /body/.test(n) ? tone[dark ? 0 : 1] : /lower/.test(n) ? tone[3] : tone[dark ? 1 : 0]);
+      this.root.add(this.spot.obj); this.radius = this.spot.radius * 0.95;
+      LEGS.forEach(p => this.spot.legs[p].meshes.forEach(m => { m.material.transparent = true; this.parts.push({k: p, m, fixed: true}); }));
+      this.spot.obj.traverse(o => { if (o.isMesh && /body/.test(o.name)) { o.material.transparent = true; this.parts.push({k: 'body', m: o, fixed: true}); } });
     } else {
-      const geos = await Promise.all(LAUNCHER.map(l => loadSTL(l[0])));
-      const R = Math.max(...geos.map(g => g.boundingSphere.radius));
-      geos.forEach((g, i) => {
-        const m = new T.Mesh(g, mat(tone[i * 2])); m.material.transparent = true; this.root.add(m);
-        this.parts.push({k: 'l' + i, m, home: new T.Vector3((i ? 1 : -1) * R * 0.95, 0, 0), ex: new T.Vector3(), cur: 0});
+      const src = this.kind === 'beachboy' ? await loadBeachBoy2() : await loadTurtle();
+      this.radius = src.radius * (this.kind === 'beachboy' ? 1.25 : 1.1);
+      Object.entries(src.parts).forEach(([k, p], i) => {
+        const m = new T.Mesh(p.geo, mat(tone[i % 5])); m.material.transparent = true; this.root.add(m);
+        const ex = this.kind === 'beachboy' ? new T.Vector3(...(EXPLODE[k] || [0, 0, 0])) : p.ex;
+        this.parts.push({k, m, home: p.centre.clone(), ex, cur: 0});
       });
-      this.radius = R * 2.3;
     }
     this.bind(); this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(this.el); this.resize();
     this.alive = true; requestAnimationFrame(this.tick);
@@ -334,14 +382,13 @@ class Viewer {
   }
   resize() { const w = this.el.clientWidth, h = this.el.clientHeight; this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   set(mode, focus) { this.mode = mode; this.focus = focus || null; this.idle = 0; }
-  tick = () => {
-    if (!this.alive) return;
-    this.idle += 1 / 60; if (this.idle > 2.5) this.yaw += 0.004; else { this.yaw += this.vy; this.vy *= 0.92; }
+  draw(step = true) {
+    if (step) { this.t += 1 / 60; this.idle += 1 / 60; if (this.idle > 2.5) this.yaw += 0.004; else { this.yaw += this.vy; this.vy *= 0.92; } }
     const ex = this.mode === 'exploded' || this.focus ? 1 : 0;
+    if (this.spot) poseSpot(this.spot, this.t, this.mode === 'stand' ? 0 : 1);
     for (const p of this.parts) {
-      p.cur += ((this.focus && this.focus !== p.k ? 1 : ex) - p.cur) * 0.08;
-      p.m.position.copy(p.home).addScaledVector(p.ex, p.cur);
-      const o = this.focus && this.focus !== p.k ? 0.12 : 1; p.m.material.opacity += (o - p.m.material.opacity) * 0.1;
+      if (!p.fixed) { p.cur += ((this.focus && this.focus !== p.k ? 1 : ex) - p.cur) * (step ? 0.08 : 1); p.m.position.copy(p.home).addScaledVector(p.ex, p.cur); }
+      const o = this.focus && this.focus !== p.k ? 0.12 : 1; p.m.material.opacity += (o - p.m.material.opacity) * (step ? 0.1 : 1);
       p.m.material.depthWrite = p.m.material.opacity > 0.9;
     }
     const d = this.radius / Math.tan(T.MathUtils.degToRad(14)) * (this.cam.aspect < 1 ? 1.25 / this.cam.aspect * 0.8 : 1) * (this.zoom || 1);
@@ -349,8 +396,8 @@ class Viewer {
     this.cam.lookAt(0, 0, 0);
     if (Math.abs(this.cam.far - d * 4) > d) { this.cam.near = d / 100; this.cam.far = d * 4; this.cam.updateProjectionMatrix(); }
     this.r.render(this.scene, this.cam);
-    requestAnimationFrame(this.tick);
-  };
+  }
+  tick = () => { if (!this.alive) return; if (!RENDER) this.draw(); requestAnimationFrame(this.tick); };
   dispose() { this.alive = false; this.ro && this.ro.disconnect(); this.parts.forEach(p => p.m.material.dispose()); this.r && (this.r.dispose(), this.r.forceContextLoss && this.r.forceContextLoss()); }
 }
 let viewer = null;
@@ -361,14 +408,19 @@ const tagLine = e => `${e.kind === 'experience' ? 'Experience' : 'Project'} · $
 const rowHTML = (e, i) => `<a class="row" href="#/work/${e.slug}"><span class="mono muted">${pad2(i + 1)}</span>
   <div><h3>${esc(e.title)}</h3><p>${esc(e.short)}</p></div><span class="tags mono muted">${e.year}<br>${tagLine(e)}</span></a>`;
 
+const cardHTML = (e, i) => `<a class="card" href="#/work/${e.slug}">
+  <div class="thumb"><img src="${e.thumb}" alt="${esc(e.title)}" loading="lazy"></div>
+  <div class="mono muted cmeta"><span>no.${pad2(i + 1)}</span><span>${e.year}</span></div>
+  <h3>${esc(e.title)}</h3><p>${esc(e.short)}</p>
+  <div class="chips">${e.main.map(k => `<span class="chip mono">${esc(k)}</span>`).join('')}</div></a>`;
 const pages = {
   home() {
-    const sel = E.filter(e => ['beachboy','spot','me3243','amr'].includes(e.slug));
+    const sel = S.selected.map(slug => E.find(e => e.slug === slug));
     return `
     <section class="block"><div class="label mono muted"><span>01 · Hello</span><span>Singapore</span></div>
-      <p class="statement">${S.intro}</p><p class="lede muted">${S.looking}</p></section>
+      <p class="statement">${S.hello[0]}</p>${S.hello.slice(1).map(p => `<p class="lede muted">${p}</p>`).join('')}</section>
     <section class="block"><div class="label mono muted"><span>02 · Selected work</span><a href="#/work">All work →</a></div>
-      <div class="rows">${sel.map(rowHTML).join('')}</div></section>
+      <div class="cards">${sel.map(cardHTML).join('')}</div></section>
     <section class="block"><div class="label mono muted"><span>03 · Experience</span></div>
       <div class="rows">${E.filter(e => e.kind === 'experience').map((e, i) => `<a class="row" href="#/work/${e.slug}"><span class="mono muted">${pad2(i+1)}</span><div><h3 style="font-size:clamp(22px,3.2vw,40px)">${esc(e.title)}</h3><p>${esc(e.org || '')}</p></div><span class="tags mono muted">${e.year}</span></a>`).join('')}</div></section>
     <section class="block"><div class="label mono muted"><span>04 · Toolkit</span></div>
@@ -387,11 +439,10 @@ const pages = {
   detail(r) {
     const i = E.findIndex(e => e.slug === r.slug), e = E[i]; if (!e) return pages.work({});
     const prev = E[(i - 1 + E.length) % E.length], next = E[(i + 1) % E.length];
-    const media = e.model ? `<div class="viewer" id="viewer"><div class="hint mono">Drag to rotate${e.model === 'beachboy' ? ' · pinch to zoom' : ''}</div>
-        <div class="tag mono">${e.model === 'beachboy' ? 'Fusion 360 · team assembly' : 'SOLIDWORKS · STL'}</div></div>
-        <div class="vctrl">${e.model === 'beachboy'
-          ? `<button class="chip mono on" data-v="assembled">Assembled</button><button class="chip mono" data-v="exploded">Exploded</button>${Object.keys(SUB_NAME).map(k => `<button class="chip mono" data-v="focus" data-k="${k}">${SUB_NAME[k]}</button>`).join('')}`
-          : `<span class="mono muted" style="padding:7px 0">Barrel + pusher v2 · full launcher and helix magazine to export</span>`}</div>`
+    const TAG = {beachboy: 'Fusion 360 · team assembly', turtlebot: 'SOLIDWORKS · team assembly, payload mine', spot: 'Spot model · RAI Institute spot_description (MIT)'};
+    const media = e.model ? `<div class="viewer" id="viewer"><div class="hint mono">Drag to rotate · pinch to zoom</div>
+        <div class="tag mono">${TAG[e.model]}</div></div>
+        <div class="vctrl">${VIEW_CHIPS[e.model].map(([l, v, k], j) => `<button class="chip mono ${j ? '' : 'on'}" data-v="${v}" ${k ? `data-k="${k}"` : ''}>${l}</button>`).join('')}</div>`
       : e.media ? `<div class="ph mono">${esc(e.media)}</div>` : '';
     return `<div class="page fade"><a class="back mono muted" href="#/work">← All work</a>
       <div class="dhead"><div class="mono muted" style="margin-top:26px">no.${pad2(i + 1)} · ${tagLine(e)} · ${e.year}</div>
@@ -445,8 +496,14 @@ function render() {
   document.querySelectorAll('[data-f]').forEach(a => a.onclick = ev => { ev.preventDefault(); filterTo(a.dataset.f); });
 }
 function filterTo(f) { $('#app').innerHTML = pages.work({filter: f}); document.querySelectorAll('[data-f]').forEach(a => a.onclick = ev => { ev.preventDefault(); filterTo(a.dataset.f); }); }
-window.addEventListener('hashchange', render);
-render();
+async function renderThumb() {
+  document.body.innerHTML = '<div id="rt" style="position:fixed;inset:0"></div><style>#rt canvas{width:100%;height:100%;display:block}</style>';
+  const v = new Viewer($('#rt'), RENDER, 0x1b1b19); await v.ready; v.resize();
+  v.yaw = {beachboy: 0.95, turtlebot: 0.8, spot: 0.75}[RENDER] ?? 0.8; v.pitch = 0.3; v.t = 0.35;
+  for (let i = 0; i < 3; i++) v.draw(false);
+  document.title = 'ready';
+}
+if (RENDER) renderThumb(); else { window.addEventListener('hashchange', render); render(); }
 </script>
 </body>
 </html>
